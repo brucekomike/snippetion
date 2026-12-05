@@ -1,0 +1,249 @@
+<% content_for :title, "#{@snippet.display_title} — Viewer" %>
+
+<div class="toolbar" style="justify-content:space-between">
+  <div>
+    <h1 style="margin:0"><%= @snippet.display_title %></h1>
+    <div class="meta">
+      Group: <code><%= @snippet.group_name.presence || "(ungrouped)" %></code> ·
+      Short ID: <code><%= @snippet.slug %></code> ·
+      Choice: <code id="choice-token"><%= @choice %></code>
+    </div>
+  </div>
+  <div class="actions" style="margin-top:0;padding-top:0">
+    <%= link_to "Edit", snippet_editor_path(@snippet, token: params[:token].presence), class: "btn" %>
+    <%= link_to "Back", root_path(token: params[:token].presence), class: "btn" %>
+  </div>
+</div>
+
+<% if @prev_group_snippet || @prev_snippet %>
+  <div class="nav-strip">
+    <% if @prev_group_snippet %>
+      <%= link_to "◀ [1] #{@prev_group_label}", snippet_viewer_path(@prev_group_snippet, token: params[:token].presence), class: "btn", id: "nav-prev-group" %>
+      <%= link_to "[3] #{@next_group_label} ▶", snippet_viewer_path(@next_group_snippet, token: params[:token].presence), class: "btn", id: "nav-next-group" %>
+    <% end %>
+    <% if @prev_snippet %>
+      <%= link_to "◀ [q] #{@prev_snippet.slug}", snippet_viewer_path(@prev_snippet, token: params[:token].presence), class: "btn", id: "nav-prev-project" %>
+      <%= link_to "[e] #{@next_snippet.slug} ▶", snippet_viewer_path(@next_snippet, token: params[:token].presence), class: "btn", id: "nav-next-project" %>
+    <% end %>
+  </div>
+<% end %>
+
+<div class="viewer-layout">
+  <div class="viewer-sidebar">
+    <aside class="opt-panel" id="opt-panel" tabindex="0" aria-label="Optional sections">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong>Sections</strong>
+        <span class="meta"><%= @snippet.optional_parts.length %> optional</span>
+      </div>
+
+      <% if @snippet.optional_parts.empty? %>
+        <p class="meta" style="margin:0.5rem 0 0">(no optional sections)</p>
+      <% else %>
+        <div class="opt-list" id="opt-list" role="listbox">
+          <% @snippet.optional_parts.each_with_index do |part, idx| %>
+            <% checked = ((@choice_bits >> idx) & 1) == 1 %>
+            <label class="opt-item<%= " is-active" if idx == 0 %>" data-index="<%= idx %>" role="option" aria-selected="<%= idx == 0 %>">
+              <input type="checkbox" class="opt-bit" data-bit="<%= idx %>" <%= "checked" if checked %>>
+              <span><%= part.label %></span>
+              <% if part.label != part.name %>
+                <code class="opt-item-name"><%= part.name %></code>
+              <% end %>
+            </label>
+          <% end %>
+        </div>
+      <% end %>
+
+      <div class="kbd-hint">
+        <code>w/s</code> or <code>↑/↓</code> nav · <code>a/d</code> off/on · <code>Space</code> toggle · <code>q/e</code> project · <code>1/3</code> group · <code>0</code> clear
+      </div>
+    </aside>
+
+    <% initial_url = "#{request.base_url}/s/#{@snippet.slug}/#{@choice}#{@token_query}" %>
+    <% interactive_url = "#{request.base_url}/i/#{@snippet.slug}#{@token_query}" %>
+
+    <details class="exec-details">
+      <summary>Download / Execute commands</summary>
+      <div class="cmd-box">
+        <code id="curl-cmd">curl -fsSL <%= initial_url %> | sh</code>
+        <button type="button" class="btn" id="copy-curl-btn">Copy curl</button>
+      </div>
+
+      <div class="cmd-box">
+        <code id="wget-cmd">wget -qO- <%= initial_url %> | sh</code>
+        <button type="button" class="btn" id="copy-wget-btn">Copy wget</button>
+      </div>
+
+      <div class="cmd-box">
+        <code id="dialog-cmd">bash -c "$(curl -fsSL <%= interactive_url %>)"</code>
+        <button type="button" class="btn" id="copy-dialog-btn">Copy dialog</button>
+      </div>
+    </details>
+  </div>
+
+  <section class="pane">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong>Full Preview <span class="meta">(unselected lines dimmed)</span></strong>
+      <button type="button" class="btn btn-primary" id="copy-script-btn">Copy script</button>
+    </div>
+
+    <pre class="output-box" id="output-box"><% opt_idx = 0 %><% @parts.each do |part| %><% if part.required %><span class="preview-part is-selected" data-required="true"><%= part.body.sub(/\n\z/, "") %></span><% else %><% selected = ((@choice_bits >> opt_idx) & 1) == 1 %><span class="preview-part <%= selected ? "is-selected" : "is-unselected" %>" data-opt-index="<%= opt_idx %>"><%= part.body.sub(/\n\z/, "") %></span><% opt_idx += 1 %><% end %><% end %></pre>
+  </section>
+</div>
+
+<script>
+  (function () {
+    const slug = <%= raw @snippet.slug.to_json %>;
+    const groupName = <%= raw @snippet.group_name.to_json %>;
+    const projectName = <%= raw @snippet.project_name.to_json %>;
+    const tokenQuery = <%= raw @token_query.to_json %>;
+    const panelEl = document.getElementById("opt-panel");
+    const items = Array.from(document.querySelectorAll(".opt-item"));
+    const partEls = Array.from(document.querySelectorAll("#output-box .preview-part"));
+    const choiceEl = document.getElementById("choice-token");
+    const curlEl = document.getElementById("curl-cmd");
+    const wgetEl = document.getElementById("wget-cmd");
+    const dialogEl = document.getElementById("dialog-cmd");
+    const copyCurlBtn = document.getElementById("copy-curl-btn");
+    const copyWgetBtn = document.getElementById("copy-wget-btn");
+    const copyDialogBtn = document.getElementById("copy-dialog-btn");
+    const copyScriptBtn = document.getElementById("copy-script-btn");
+
+    const navLinks = {
+      q: document.getElementById("nav-prev-project"),
+      e: document.getElementById("nav-next-project"),
+      "1": document.getElementById("nav-prev-group"),
+      "3": document.getElementById("nav-next-group")
+    };
+
+    let activeIndex = 0;
+
+    function setActive(index) {
+      if (!items.length) return;
+      activeIndex = (index + items.length) % items.length;
+      items.forEach((item, i) => {
+        const active = i === activeIndex;
+        item.classList.toggle("is-active", active);
+        item.setAttribute("aria-selected", active ? "true" : "false");
+        if (active) item.scrollIntoView({ block: "nearest" });
+      });
+    }
+
+    function computeBits() {
+      let bits = 0n;
+      document.querySelectorAll(".opt-bit:checked").forEach((cb) => {
+        bits |= (1n << BigInt(cb.dataset.bit));
+      });
+      return bits;
+    }
+
+    function refresh() {
+      const bits = computeBits();
+      const choice = bits.toString(36);
+      choiceEl.textContent = choice;
+
+      const rawPath = `/s/${slug}/${choice}${tokenQuery}`;
+      const fullUrl = `${window.location.origin}${rawPath}`;
+      curlEl.textContent = `curl -fsSL ${fullUrl} | sh`;
+      wgetEl.textContent = `wget -qO- ${fullUrl} | sh`;
+
+      partEls.forEach((el) => {
+        if (el.dataset.required === "true") {
+          el.classList.add("is-selected");
+          el.classList.remove("is-unselected");
+          return;
+        }
+        const idx = BigInt(el.dataset.optIndex);
+        const selected = ((bits >> idx) & 1n) === 1n;
+        el.classList.toggle("is-selected", selected);
+        el.classList.toggle("is-unselected", !selected);
+      });
+
+      const viewerPath = (groupName && projectName)
+        ? `/v/${groupName}/${projectName}/${choice}${tokenQuery}`
+        : `/p/${slug}/${choice}${tokenQuery}`;
+      window.history.replaceState({}, "", viewerPath);
+    }
+
+    function selectedScriptText() {
+      const lines = partEls
+        .filter((el) => el.classList.contains("is-selected"))
+        .map((el) => el.textContent);
+      return lines.length ? lines.join("\n") + "\n" : "";
+    }
+
+    function flashCopy(btn, label) {
+      const orig = btn.textContent;
+      btn.textContent = label;
+      setTimeout(() => { btn.textContent = orig; }, 1500);
+    }
+
+    items.forEach((item, idx) => {
+      const cb = item.querySelector(".opt-bit");
+      item.addEventListener("click", () => setActive(idx));
+      cb.addEventListener("change", refresh);
+    });
+
+    document.addEventListener("keydown", (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" && document.activeElement.type !== "checkbox") return;
+      if (tag === "TEXTAREA") return;
+
+      const key = e.key.toLowerCase();
+      if (navLinks[key]) {
+        e.preventDefault();
+        window.location.href = navLinks[key].href;
+        return;
+      }
+
+      if (!items.length) return;
+
+      if (e.key === "ArrowDown" || key === "s") {
+        e.preventDefault();
+        setActive(activeIndex + 1);
+      } else if (e.key === "ArrowUp" || key === "w") {
+        e.preventDefault();
+        setActive(activeIndex - 1);
+      } else if (key === "a") {
+        e.preventDefault();
+        items[activeIndex].querySelector(".opt-bit").checked = false;
+        refresh();
+      } else if (key === "d") {
+        e.preventDefault();
+        items[activeIndex].querySelector(".opt-bit").checked = true;
+        refresh();
+      } else if (e.key === " " || e.key === "Enter") {
+        if (tag === "BUTTON" || tag === "A") return;
+        e.preventDefault();
+        const cb = items[activeIndex].querySelector(".opt-bit");
+        cb.checked = !cb.checked;
+        refresh();
+      } else if (e.key === "0") {
+        e.preventDefault();
+        items.forEach((item) => { item.querySelector(".opt-bit").checked = false; });
+        refresh();
+      }
+    });
+
+    if (items.length) panelEl.focus();
+
+    copyCurlBtn.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(curlEl.textContent);
+      flashCopy(copyCurlBtn, "Copied!");
+    });
+
+    copyWgetBtn.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(wgetEl.textContent);
+      flashCopy(copyWgetBtn, "Copied!");
+    });
+
+    copyDialogBtn.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(dialogEl.textContent);
+      flashCopy(copyDialogBtn, "Copied!");
+    });
+
+    copyScriptBtn.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(selectedScriptText());
+      flashCopy(copyScriptBtn, "Copied!");
+    });
+  })();
+</script>

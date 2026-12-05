@@ -1,0 +1,90 @@
+<% content_for :title, "Snippetion — Snippets" %>
+
+<div class="toolbar">
+  <%= form_with url: root_path, method: :get, local: true, style: "display:flex;gap:0.5rem;flex:1" do %>
+    <%= hidden_field_tag :token, params[:token] if params[:token].present? %>
+    <%= text_field_tag :q, @query, placeholder: "Search by slug, title, or group/project...", class: "search-input" %>
+    <%= submit_tag "Search", class: "btn" %>
+  <% end %>
+  <% if @snippets.any? %>
+    <button
+      type="button"
+      class="btn btn-primary"
+      id="quick-copy-tui-btn"
+      data-tui-cmd="bash -c &quot;$(curl -fsSL <%= request.base_url %>/tui<%= @token_query %>)&quot;">
+      Copy TUI
+    </button>
+  <% end %>
+</div>
+
+<% if @snippets.empty? %>
+  <div class="card">
+    <p class="meta">No snippets found. Create one or run <code>bin/rails snippetion:import</code> to import from <code>projects/</code>.</p>
+  </div>
+<% else %>
+  <% grouped = @snippets.group_by { |s| s.group_name.presence || "(ungrouped)" } %>
+  <div class="kanban-board">
+    <% grouped.keys.sort.each do |group| %>
+      <section class="kanban-col">
+        <div class="kanban-col-header">
+          <span><%= group %></span>
+          <span class="meta"><%= grouped[group].length %></span>
+        </div>
+
+        <% grouped[group].each do |snippet| %>
+          <% opt_count = snippet.optional_parts.length %>
+          <div class="card">
+            <h2 class="card-title"><%= snippet.project_name.presence || snippet.slug %></h2>
+            <div class="meta">
+              <code>/s/<%= snippet.slug %>/0</code>
+              <% if snippet.title.present? && snippet.title != "#{snippet.group_name}/#{snippet.project_name}" %>
+                · <%= snippet.title %>
+              <% end %>
+            </div>
+            <div class="meta">
+              <%= snippet.parsed_parts.count(&:required) %> must · <%= opt_count %> opt
+            </div>
+            <div class="actions">
+              <%= link_to "Viewer", snippet_viewer_path(snippet, token: params[:token].presence), class: "btn btn-primary" %>
+              <%= link_to "Edit", snippet_editor_path(snippet, token: params[:token].presence), class: "btn" %>
+              <%= link_to "Raw", short_snippet_path(slug: snippet.slug, choice: "0", token: params[:token].presence), class: "btn" %>
+            </div>
+          </div>
+        <% end %>
+      </section>
+    <% end %>
+  </div>
+<% end %>
+
+<details class="exec-details" style="margin-top:1.25rem">
+  <summary>API Tip: Upload scripts from a local repo</summary>
+  <div class="cmd-box">
+    <code id="api-upload-cmd">curl -fsSL -X POST "<%= request.base_url %>/api/snippets?group=bash&amp;name=init<%= "&token=<token>" if ENV["ACCESS_TOKEN"].present? %>" -F "file=@path/to/init.snippet"</code>
+    <button type="button" class="btn" id="copy-api-upload-btn">Copy</button>
+  </div>
+</details>
+
+<script>
+  (function () {
+    const tuiBtn = document.getElementById("quick-copy-tui-btn");
+    if (tuiBtn) {
+      tuiBtn.addEventListener("click", async () => {
+        const orig = tuiBtn.textContent;
+        await navigator.clipboard.writeText(tuiBtn.dataset.tuiCmd);
+        tuiBtn.textContent = "Copied!";
+        setTimeout(() => { tuiBtn.textContent = orig; }, 1500);
+      });
+    }
+
+    const uploadBtn = document.getElementById("copy-api-upload-btn");
+    const uploadCmd = document.getElementById("api-upload-cmd");
+    if (uploadBtn && uploadCmd) {
+      uploadBtn.addEventListener("click", async () => {
+        const orig = uploadBtn.textContent;
+        await navigator.clipboard.writeText(uploadCmd.textContent);
+        uploadBtn.textContent = "Copied!";
+        setTimeout(() => { uploadBtn.textContent = orig; }, 1500);
+      });
+    }
+  })();
+</script>

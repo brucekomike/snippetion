@@ -1,0 +1,141 @@
+<% if @snippet.errors.any? %>
+  <div class="flash error">
+    <strong><%= pluralize(@snippet.errors.count, "error") %> prevented saving:</strong>
+    <ul style="margin:0.4rem 0 0 1.2rem;padding:0">
+      <% @snippet.errors.full_messages.each do |msg| %>
+        <li><%= msg %></li>
+      <% end %>
+    </ul>
+  </div>
+<% end %>
+
+<%= form_with model: @snippet, url: @snippet.persisted? ? snippet_path(@snippet, token: params[:token].presence) : snippets_path(token: params[:token].presence), local: true do |f| %>
+  <div class="split-layout">
+    <div class="pane">
+      <div class="field-grid">
+        <div class="field">
+          <%= f.label :slug, "Short Slug (for /s/:slug/:choice)" %>
+          <%= f.text_field :slug, required: true, placeholder: "e.g. b1 or ubuntu-init" %>
+        </div>
+        <div class="field">
+          <%= f.label :title, "Display Title" %>
+          <%= f.text_field :title, placeholder: "Optional human title" %>
+        </div>
+        <div class="field">
+          <%= f.label :group_name, "Group" %>
+          <%= f.text_field :group_name, placeholder: "e.g. bash" %>
+        </div>
+        <div class="field">
+          <%= f.label :project_name, "Name" %>
+          <%= f.text_field :project_name, placeholder: "e.g. test" %>
+        </div>
+      </div>
+
+      <div class="field">
+        <%= f.label :source, "Snippet Source (```name must|opt optional alias)" %>
+        <%= f.text_area :source, id: "snippet-source", class: "code-editor", spellcheck: false %>
+      </div>
+
+      <div class="actions" style="margin-top:0;padding-top:0">
+        <%= f.submit(@snippet.persisted? ? "Save Snippet" : "Create Snippet", class: "btn btn-primary") %>
+        <% if @snippet.persisted? %>
+          <%= link_to "Open Viewer", snippet_viewer_path(@snippet, token: params[:token].presence), class: "btn" %>
+        <% end %>
+        <%= link_to "Back", root_path(token: params[:token].presence), class: "btn" %>
+      </div>
+    </div>
+
+    <div class="pane">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong>Annotated Preview <span class="meta">(clip name behind each line)</span></strong>
+      </div>
+      <div id="editor-parse-error" class="flash error" style="display:none"></div>
+      <div class="editor-preview-list" id="editor-preview"></div>
+    </div>
+  </div>
+<% end %>
+
+<% if @snippet.persisted? %>
+  <div style="margin-top:1rem">
+    <%= button_to "Delete Snippet", snippet_path(@snippet, token: params[:token].presence), method: :delete, class: "btn btn-danger", data: { turbo_confirm: "Delete #{@snippet.slug}?" } %>
+  </div>
+<% end %>
+
+<script>
+  (function () {
+    const sourceEl = document.getElementById("snippet-source");
+    const previewEl = document.getElementById("editor-preview");
+    const errorEl = document.getElementById("editor-parse-error");
+    const tokenQuery = <%= raw (@token_query || "").to_json %>;
+    const csrfToken = document.querySelector("meta[name='csrf-token']")?.content || "";
+    let timer = null;
+
+    function renderAnnotatedParts(parts) {
+      previewEl.innerHTML = "";
+      parts.forEach((part) => {
+        const tag = `${part.name} (${part.required ? "must" : "opt"})`;
+        const lines = (part.body || "").split("\n");
+        lines.forEach((line) => {
+          const row = document.createElement("div");
+          row.className = "editor-line-row";
+
+          const codeSpan = document.createElement("span");
+          codeSpan.className = "editor-line-code";
+          codeSpan.textContent = line;
+
+          const clipSpan = document.createElement("span");
+          clipSpan.className = "editor-clip-tag";
+          clipSpan.textContent = `# ${tag}`;
+
+          row.appendChild(codeSpan);
+          row.appendChild(clipSpan);
+          previewEl.appendChild(row);
+        });
+      });
+    }
+
+    async function runPreview() {
+      try {
+        const res = await fetch(`/preview${tokenQuery}`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrfToken
+          },
+          body: JSON.stringify({
+            source: sourceEl.value,
+            choice: "0"
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errorEl.style.display = "block";
+          errorEl.textContent = data.error || "Parse error";
+          return;
+        }
+        errorEl.style.display = "none";
+        renderAnnotatedParts(data.parts || []);
+      } catch (err) {
+        errorEl.style.display = "block";
+        errorEl.textContent = String(err);
+      }
+    }
+
+    sourceEl.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(runPreview, 180);
+    });
+
+    sourceEl.addEventListener("keydown", (e) => {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const start = sourceEl.selectionStart;
+        const end = sourceEl.selectionEnd;
+        sourceEl.value = sourceEl.value.substring(0, start) + "  " + sourceEl.value.substring(end);
+        sourceEl.selectionStart = sourceEl.selectionEnd = start + 2;
+      }
+    });
+
+    runPreview();
+  })();
+</script>

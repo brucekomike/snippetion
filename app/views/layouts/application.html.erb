@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <title><%= content_for(:title) || "Snippetion" %></title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <%= yield :head %>
+    <%= stylesheet_link_tag :app %>
+  </head>
+
+  <body>
+    <header class="topbar">
+      <%= link_to "Snippetion", root_path(token: params[:token].presence), class: "brand" %>
+      <nav class="actions" style="margin-top:0;padding-top:0">
+        <%= link_to "+ New Snippet", new_snippet_path(token: params[:token].presence), class: "btn btn-primary" %>
+      </nav>
+    </header>
+
+    <main class="container">
+      <% if notice.present? %>
+        <div class="flash"><%= notice %></div>
+      <% end %>
+      <% if alert.present? %>
+        <div class="flash error"><%= alert %></div>
+      <% end %>
+
+      <%= yield %>
+    </main>
+  </body>
+</html>

@@ -1,101 +1,56 @@
 # snippetion
 
-Small Ruby service for composing script snippets from required and optional parts.
+Ruby on Rails 8 service for composing bootstrap scripts from required (`must`) and optional (`opt`) parts, with ultra-short `curl` URLs and a live web editor/viewer.
 
-## Project layout
+## Routes
 
-Projects live under `projects/<group>/<project>.snippet`.
+- `GET /tui` — pure-Bash + `dialog` interactive TUI (group/name navigation, toggles, preview)
+- `GET /s/:slug/:choice` — plain-text composed script (defaults `choice` to `0`)
+- `GET /v/:group/:project/:choice` — interactive web viewer (`/p/:slug/:choice` also supported)
+- `GET /e/:group/:project` — split-pane online editor with annotated clip preview
+- `GET /` — Kanban dashboard grouped by `group/name`
+- `GET /:group/:project/:choice` — legacy plain-text route
+- `GET /.netrc` — `.netrc` generator when `ACCESS_TOKEN` is set
+- `POST /api/snippets` — upload/upsert a `.snippet` file from a local repo (`?group=<g>&name=<n>` + `-F file=@...` or JSON)
 
-Each snippet file is made of fenced parts:
+Choice tokens use lowercase base-36 (`0-9a-z`) bitmasks mapped to `opt` parts in file order (`BigInt` in browser JS, arbitrary-precision `Integer` in Ruby).
 
-````text
-```header must
-#!/bin/bash
-```
-
-```feature_a opt
-echo A
-```
-````
-
-- `must` parts are always included
-- `opt` parts are controlled by the choice value in the URL
-- optional parts are mapped to bits from least-significant to most-significant in file order
-- choice tokens use lowercase base-36 characters: `0-9` and `a-z`
-
-Example:
-
-- `1` => binary `001` => select the first optional part
-- `2` => binary `010` => select the second optional part
-- `7` => binary `111` => select all optional parts
-
-## Run
+## Setup & Run
 
 ```bash
-ruby server.rb
+bundle install
+bin/rails db:prepare
+bin/rails snippetion:import   # optional: import projects/<group>/<project>.snippet
+bin/rails server
 ```
 
-Then request:
+Then fetch or open in a browser:
 
 ```bash
-curl http://localhost:9292/bash/test/2
+bash -c "$(curl -fsSL http://localhost:3000/tui)"   # pure-Bash + dialog TUI
+curl -fsSL http://localhost:3000/s/bash-test/2
+open http://localhost:3000/v/bash/test/2
+open http://localhost:3000/e/bash/test
 ```
 
-Preview in a browser:
+## Upload from local repo
 
 ```bash
-open http://localhost:9292/preview/bash/test/2
+curl -fsSL -X POST "http://localhost:3000/api/snippets?group=bash&name=test" \
+  -F "file=@projects/bash/test.snippet"
 ```
 
-## Access token
+## Access Token
 
-Set `ACCESS_TOKEN` to require authenticated access for both script and preview routes.
-
-You can pass the token either as a bearer token header or as a `token` query parameter.
+Set `ACCESS_TOKEN` to require authentication (`Authorization: Bearer <token>` or `?token=<token>`):
 
 ```bash
-ACCESS_TOKEN=preview-token ruby server.rb
-curl --oauth2-bearer <token> http://localhost:9292/bash/test/2
-curl "http://localhost:9292/preview/bash/test/2?token=<token>"
+ACCESS_TOKEN=preview-token bin/rails server
+curl --oauth2-bearer preview-token http://localhost:3000/s/bash-test/2
 ```
 
-## Edit & preview in a browser
-
-Open the interactive editor for any snippet (source on the left, live preview on the right):
+## Test
 
 ```bash
-open http://localhost:9292/edit/bash/test
-# with authentication:
-open "http://localhost:9292/edit/bash/test?token=<token>"
-```
-
-Toggle the optional-part checkboxes to see the rendered output change live.
-
-## .netrc generator
-
-Generate a ready-to-paste `.netrc` entry for quick auth setup:
-
-```bash
-curl "http://localhost:9292/.netrc?token=<token>&host=localhost:9292&login=token"
-# >> machine localhost:9292
-# >> login token
-# >> password <token>
-```
-
-Append it to `~/.netrc`:
-
-```bash
-curl "http://localhost:9292/.netrc?token=<token>&host=localhost:9292" >> ~/.netrc
-```
-
-| Query param | Default | Description |
-|---|---|---|
-| `token` | — | your access token (required when `ACCESS_TOKEN` is set) |
-| `host` | `localhost` | hostname to embed in the `machine` line |
-| `login` | `token` | login name to embed in the `login` line |
-
-
-
-```bash
-ruby -Itest test/snippetion_test.rb
+bin/rails test
 ```

@@ -12,8 +12,15 @@
   <body>
     <header class="topbar">
       <%= link_to "Snippetion", root_path(token: params[:token].presence), class: "brand" %>
-      <nav class="actions" style="margin-top:0;padding-top:0">
-        <%= link_to "+ New Snippet", new_snippet_path(token: params[:token].presence), class: "btn btn-primary" %>
+      <nav class="actions" style="margin-top:0;padding-top:0;align-items:center">
+        <% if current_user %>
+          <span class="meta">@<%= current_user.username %></span>
+          <%= link_to "+ New Snippet", new_snippet_path(token: params[:token].presence), class: "btn btn-primary" %>
+          <%= link_to "Settings", settings_path, class: "btn" %>
+          <%= button_to "Sign out", logout_path, method: :delete, class: "btn" %>
+        <% else %>
+          <%= link_to "Sign in", login_path, class: "btn btn-primary" %>
+        <% end %>
       </nav>
     </header>
 

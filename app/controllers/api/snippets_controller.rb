@@ -1,8 +1,9 @@
 module Api
   class SnippetsController < ActionController::Base
-    include TokenAuthenticatable
+    include Authentication
 
     skip_forgery_protection
+    before_action :require_api_auth!
 
     def upsert
       group = (params[:group] || params[:group_name]).presence&.downcase
@@ -27,15 +28,24 @@ module Api
       end
       snippet ||= Snippet.find_by(slug: slug)
       is_new = snippet.nil?
-      snippet ||= Snippet.new
 
-      snippet.assign_attributes(
+      if snippet && current_user && !snippet.editable_by?(current_user)
+        render json: { error: "forbidden" }, status: :forbidden
+        return
+      end
+
+      snippet ||= Snippet.new(user: current_user)
+      snippet.user ||= current_user
+
+      attrs = {
         slug: slug,
         group_name: group,
         project_name: name,
         title: params[:title].presence || snippet.title || (group && name ? "#{group}/#{name}" : slug),
         source: source
-      )
+      }
+      attrs[:visibility] = params[:visibility] if params[:visibility].present?
+      snippet.assign_attributes(attrs)
 
       if snippet.save
         render json: {
@@ -43,6 +53,7 @@ module Api
           slug: snippet.slug,
           group_name: snippet.group_name,
           project_name: snippet.project_name,
+          visibility: snippet.visibility,
           urls: {
             raw: short_snippet_path(slug: snippet.slug, choice: "0"),
             preview: group && name ? group_viewer_path(group: group, project: name, choice: "0") : short_preview_path(slug: snippet.slug, choice: "0"),
@@ -52,6 +63,15 @@ module Api
       else
         render json: { errors: snippet.errors.full_messages }, status: :unprocessable_entity
       end
+    end
+
+    private
+
+    def require_api_auth!
+      return if current_user || legacy_access_token_valid?
+
+      response.set_header("WWW-Authenticate", 'Bearer realm="snippetion"')
+      render json: { error: "unauthorized" }, status: :unauthorized
     end
   end
 end

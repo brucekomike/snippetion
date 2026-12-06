@@ -43,10 +43,15 @@
             </div>
             <div class="meta">
               <%= snippet.parsed_parts.count(&:required) %> must · <%= opt_count %> opt
+              <% if snippet.private? %>
+                · <strong>private</strong>
+              <% end %>
             </div>
             <div class="actions">
               <%= link_to "Viewer", snippet_viewer_path(snippet, token: params[:token].presence), class: "btn btn-primary" %>
-              <%= link_to "Edit", snippet_editor_path(snippet, token: params[:token].presence), class: "btn" %>
+              <% if current_user && snippet.editable_by?(current_user) %>
+                <%= link_to "Edit", snippet_editor_path(snippet, token: params[:token].presence), class: "btn" %>
+              <% end %>
               <%= link_to "Raw", short_snippet_path(slug: snippet.slug, choice: "0", token: params[:token].presence), class: "btn" %>
             </div>
           </div>
@@ -59,7 +64,7 @@
 <details class="exec-details" style="margin-top:1.25rem">
   <summary>API Tip: Upload scripts from a local repo</summary>
   <div class="cmd-box">
-    <code id="api-upload-cmd">curl -fsSL -X POST "<%= request.base_url %>/api/snippets?group=bash&amp;name=init<%= "&token=<token>" if ENV["ACCESS_TOKEN"].present? %>" -F "file=@path/to/init.snippet"</code>
+    <code id="api-upload-cmd">curl -fsSL -X POST "<%= request.base_url %>/api/snippets?group=bash&amp;name=init" -H "Authorization: Bearer <%= current_user&.api_token || "<your-api-token>" %>" -F "file=@path/to/init.snippet"</code>
     <button type="button" class="btn" id="copy-api-upload-btn">Copy</button>
   </div>
 </details>

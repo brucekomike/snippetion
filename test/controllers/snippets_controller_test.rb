@@ -2,8 +2,10 @@ require "test_helper"
 
 class SnippetsControllerTest < ActionDispatch::IntegrationTest
   setup do
+    @user = User.create!(username: "alice", password: "password123", password_confirmation: "password123")
     @snippet = Snippet.create!(
       slug: "b1",
+      user: @user,
       group_name: "bash",
       project_name: "test",
       title: "Bash Test",
@@ -20,6 +22,8 @@ class SnippetsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "renders dashboard index as kanban and filters by query" do
+    post "/login", params: { username: "alice", password: "password123" }
+
     get "/"
     assert_response :success
     assert_includes response.body, "kanban-board"
@@ -35,11 +39,38 @@ class SnippetsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "renders editor at /e/:group/:project without quick exec or toggle selector" do
+    post "/login", params: { username: "alice", password: "password123" }
+
     get "/e/bash/test"
     assert_response :success
     assert_includes response.body, "editor-preview"
     assert_not_includes response.body, "editor-curl-cmd"
     assert_not_includes response.body, "editor-options"
+  end
+
+  test "private snippet requires login to view or edit" do
+    priv = Snippet.create!(slug: "priv1", user: @user, group_name: "bash", project_name: "priv1", visibility: "private", source: "```a must\necho secret\n```")
+
+    get "/v/bash/priv1/0"
+    assert_redirected_to login_path
+
+    get "/e/bash/priv1"
+    assert_redirected_to login_path
+
+    other = User.create!(username: "bob", password: "password123", password_confirmation: "password123")
+    post "/login", params: { username: "bob", password: "password123" }
+
+    get "/v/bash/priv1/0"
+    assert_response :forbidden
+
+    get "/e/bash/priv1"
+    assert_response :forbidden
+
+    post "/login", params: { username: "alice", password: "password123" }
+    get "/v/bash/priv1/0"
+    assert_response :success
+    assert_includes response.body, "echo secret"
+    assert_match %r{/s/priv1/0\?\d{6}}, response.body
   end
 
   test "renders viewer on /v/:group/:project/:choice and /p/:slug/:choice" do
@@ -68,6 +99,8 @@ class SnippetsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "live_preview returns rendered output and optional parts JSON" do
+    post "/login", params: { username: "alice", password: "password123" }
+
     post "/preview", params: {
       source: "```h must\n#!/bin/sh\n```\n```o opt \"Docker\"\napk add docker\n```",
       choice: "1"
@@ -80,6 +113,8 @@ class SnippetsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "creates, updates, and deletes a snippet" do
+    post "/login", params: { username: "alice", password: "password123" }
+
     post "/snippets", params: {
       snippet: {
         slug: "init2",

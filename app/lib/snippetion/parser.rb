@@ -12,7 +12,7 @@ module Snippetion
       fence_len = 0
       current_body = []
 
-      source.to_s.each_line do |line|
+      source.to_s.gsub(/\r\n?/, "\n").each_line do |line|
         chomped = line.chomp
         if current.nil?
           header = PART_HEADER.match(chomped)

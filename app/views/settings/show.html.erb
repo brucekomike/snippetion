@@ -1,0 +1,59 @@
+<% content_for :title, "Settings — Snippetion" %>
+
+<h1 style="margin-top:0">Account Settings (<%= current_user.username %>)</h1>
+
+<div class="split-layout">
+  <div class="card">
+    <h2 class="card-title">API Token (for <code>POST /api/snippets</code> &amp; <code>bin/upload</code>)</h2>
+    <p class="meta">Use this token as <code>Authorization: Bearer &lt;token&gt;</code> or <code>ACCESS_TOKEN</code> in your scripts repo.</p>
+
+    <div class="cmd-box">
+      <code id="user-api-token"><%= current_user.api_token %></code>
+      <button type="button" class="btn" id="copy-api-token-btn">Copy</button>
+    </div>
+
+    <div class="actions">
+      <%= button_to "Regenerate Token", rotate_token_settings_path, method: :post, class: "btn btn-danger", data: { turbo_confirm: "Regenerating invalidates the previous API token. Continue?" } %>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">One-Time TOTP (for private <code>/s/</code> curl)</h2>
+    <p class="meta">Authenticate private <code>/s/:slug/:choice?totp=123456</code> requests with a single-use 6-digit code.</p>
+
+    <% if current_user.totp_enabled? %>
+      <div class="flash">TOTP is <strong>enabled</strong>.</div>
+      <div class="actions">
+        <%= button_to "Disable TOTP", disable_totp_settings_path, method: :delete, class: "btn btn-danger" %>
+      </div>
+    <% elsif current_user.totp_secret.present? %>
+      <div style="background:#fff;padding:0.75rem;border-radius:6px;display:inline-block;width:fit-content">
+        <%= raw current_user.totp_qr_svg %>
+      </div>
+      <div class="meta">Secret: <code><%= current_user.totp_secret %></code></div>
+      <%= form_with url: enable_totp_settings_path, method: :post, local: true, style: "display:flex;gap:0.5rem;margin-top:0.5rem" do %>
+        <input type="text" name="code" placeholder="6-digit code" required style="padding:0.4rem 0.6rem;border-radius:6px;border:1px solid var(--border);background:var(--surface-2);color:var(--text)">
+        <button type="submit" class="btn btn-primary">Verify &amp; Enable</button>
+      <% end %>
+    <% else %>
+      <div class="actions">
+        <%= button_to "Set up TOTP", setup_totp_settings_path, method: :post, class: "btn btn-primary" %>
+      </div>
+    <% end %>
+  </div>
+</div>
+
+<script>
+  (function () {
+    const btn = document.getElementById("copy-api-token-btn");
+    const tok = document.getElementById("user-api-token");
+    if (btn && tok) {
+      btn.addEventListener("click", async () => {
+        const orig = btn.textContent;
+        await navigator.clipboard.writeText(tok.textContent);
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = orig; }, 1500);
+      });
+    }
+  })();
+</script>

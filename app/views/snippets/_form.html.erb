@@ -29,6 +29,10 @@
           <%= f.label :project_name, "Name" %>
           <%= f.text_field :project_name, placeholder: "e.g. test" %>
         </div>
+        <div class="field">
+          <%= f.label :visibility, "Visibility" %>
+          <%= f.select :visibility, [["Public (anyone can view / curl)", "public"], ["Private (requires login or TOTP)", "private"]], {}, style: "width:100%;padding:0.45rem 0.65rem;border-radius:6px;border:1px solid var(--border);background:var(--surface-2);color:var(--text)" %>
+        </div>
       </div>
 
       <div class="field">

@@ -54,14 +54,15 @@
       <% end %>
 
       <div class="kbd-hint">
-        <code>w/s</code> or <code>↑/↓</code> nav · <code>a/d</code> off/on · <code>Space</code> toggle · <code>q/e</code> project · <code>1/3</code> group · <code>0</code> clear
+        <code>w/s</code> or <code>↑/↓</code> nav · <code>a/d</code> off/on · <code>Space</code> toggle · <code>f</code> download · <code>q/e</code> project · <code>1/3</code> group · <code>0</code> clear
       </div>
     </aside>
 
-    <% initial_url = "#{request.base_url}/s/#{@snippet.slug}/#{@choice}#{@token_query}" %>
+    <% initial_query = @one_time_totp.present? ? "?#{@one_time_totp}" : @token_query %>
+    <% initial_url = "#{request.base_url}/s/#{@snippet.slug}/#{@choice}#{initial_query}" %>
     <% interactive_url = "#{request.base_url}/i/#{@snippet.slug}#{@token_query}" %>
 
-    <details class="exec-details">
+    <details class="exec-details" id="exec-details">
       <summary>Download / Execute commands</summary>
       <div class="cmd-box">
         <code id="curl-cmd">curl -fsSL <%= initial_url %> | sh</code>
@@ -96,7 +97,9 @@
     const groupName = <%= raw @snippet.group_name.to_json %>;
     const projectName = <%= raw @snippet.project_name.to_json %>;
     const tokenQuery = <%= raw @token_query.to_json %>;
+    const execQuery = <%= raw (@one_time_totp.present? ? "?#{@one_time_totp}" : @token_query).to_json %>;
     const panelEl = document.getElementById("opt-panel");
+    const execDetailsEl = document.getElementById("exec-details");
     const items = Array.from(document.querySelectorAll(".opt-item"));
     const partEls = Array.from(document.querySelectorAll("#output-box .preview-part"));
     const choiceEl = document.getElementById("choice-token");
@@ -141,7 +144,7 @@
       const choice = bits.toString(36);
       choiceEl.textContent = choice;
 
-      const rawPath = `/s/${slug}/${choice}${tokenQuery}`;
+      const rawPath = `/s/${slug}/${choice}${execQuery}`;
       const fullUrl = `${window.location.origin}${rawPath}`;
       curlEl.textContent = `curl -fsSL ${fullUrl} | sh`;
       wgetEl.textContent = `wget -qO- ${fullUrl} | sh`;
@@ -189,6 +192,17 @@
       if (tag === "TEXTAREA") return;
 
       const key = e.key.toLowerCase();
+      if (key === "f" && execDetailsEl) {
+        e.preventDefault();
+        execDetailsEl.open = !execDetailsEl.open;
+        if (execDetailsEl.open) {
+          copyCurlBtn?.focus();
+        } else {
+          panelEl?.focus();
+        }
+        return;
+      }
+
       if (navLinks[key]) {
         e.preventDefault();
         window.location.href = navLinks[key].href;

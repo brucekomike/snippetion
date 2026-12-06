@@ -1,0 +1,29 @@
+<% content_for :title, "Sign in — Snippetion" %>
+
+<div class="card" style="max-width:440px;margin:2rem auto">
+  <h1 style="margin:0 0 0.75rem">Sign in</h1>
+
+  <% if CasdoorOidc.configured? %>
+    <div style="margin-bottom:1rem">
+      <%= link_to "Sign in with Casdoor (OIDC)", casdoor_login_path, class: "btn btn-primary", style: "width:100%;justify-content:center" %>
+    </div>
+    <hr style="border:0;border-top:1px solid var(--border);margin:1rem 0">
+  <% end %>
+
+  <%= form_with url: login_path, method: :post, local: true do %>
+    <div class="field" style="margin-bottom:0.75rem">
+      <label for="username">Username</label>
+      <input type="text" name="username" id="username" required autofocus>
+    </div>
+
+    <div class="field" style="margin-bottom:1rem">
+      <label for="password">Password</label>
+      <input type="password" name="password" id="password" required>
+    </div>
+
+    <div class="actions" style="margin-top:0;padding-top:0;justify-content:space-between;align-items:center">
+      <button type="submit" class="btn btn-primary">Sign in</button>
+      <%= link_to "Create account", signup_path, class: "meta" %>
+    </div>
+  <% end %>
+</div>

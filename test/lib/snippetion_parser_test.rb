@@ -54,6 +54,11 @@ class SnippetionParserTest < ActiveSupport::TestCase
     assert_equal "Install Docker and Compose", parts[1].label
   end
 
+  test "normalizes CRLF line endings in source" do
+    crlf = "```h must\r\n#!/bin/bash\r\n```\r\n```b opt\r\nexport B=aaa\r\n```\r\n"
+    assert_equal "#!/bin/bash\nexport B=aaa\n", Snippetion::Parser.render(crlf, "1")
+  end
+
   test "supports nested backticks when outer fence has 4 backticks" do
     nested = <<~SNIPPET
       ````docs must

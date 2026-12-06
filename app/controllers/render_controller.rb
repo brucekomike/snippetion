@@ -1,25 +1,15 @@
 require "shellwords"
 
 class RenderController < ActionController::Base
-  include TokenAuthenticatable
+  include Authentication
 
-  skip_before_action :authenticate_with_token!, only: :netrc
+  before_action :enforce_legacy_access_token!, except: :netrc
 
   def show_short
     snippet = Snippet.find_by!(slug: params[:slug].to_s.downcase)
+    return unauthorized_response unless authorize_snippet_access!(snippet)
+
     render_snippet(snippet)
-  end
-
-  def interactive_short
-    snippet = Snippet.find_by!(slug: params[:slug].to_s.downcase)
-    render plain: build_dialog_script(snippet)
-  rescue Snippetion::ParseError => e
-    render plain: "#{e.message}\n", status: :unprocessable_entity
-  end
-
-  def tui
-    snippets = Snippet.order(:slug).to_a
-    render plain: build_tui_script(snippets)
   end
 
   def show_legacy
@@ -27,29 +17,75 @@ class RenderController < ActionController::Base
       group_name: params[:group].to_s.downcase,
       project_name: params[:project].to_s.downcase
     )
+    return unauthorized_response unless authorize_snippet_access!(snippet)
+
     render_snippet(snippet)
   end
 
+  def interactive_short
+    snippet = Snippet.find_by!(slug: params[:slug].to_s.downcase)
+    return unauthorized_response unless authorize_snippet_access!(snippet)
+
+    render plain: build_dialog_script(snippet)
+  rescue Snippetion::ParseError => e
+    render plain: "#{e.message}\n", status: :unprocessable_entity
+  end
+
+  def tui
+    snippets = Snippet.visible_to(current_user).order(:slug).to_a
+    render plain: build_tui_script(snippets)
+  end
+
   def netrc
-    expected = configured_access_token
-    if expected.blank?
+    expected = ENV["ACCESS_TOKEN"].to_s
+    if expected.blank? && current_user.nil?
       render plain: "# No ACCESS_TOKEN is configured on this server.\n"
       return
     end
 
     provided = provided_token
-    unless provided.present? && ActiveSupport::SecurityUtils.secure_compare(provided, expected)
-      response.set_header("WWW-Authenticate", 'Bearer realm="snippetion"')
-      render plain: "unauthorized\n", status: :unauthorized
+    if expected.present? && provided.present? && ActiveSupport::SecurityUtils.secure_compare(provided, expected)
+      token_to_write = provided
+    elsif current_user
+      token_to_write = current_user.api_token
+    else
+      unauthorized_response
       return
     end
 
     host = params[:host].presence || "localhost"
     login = params[:login].presence || "token"
-    render plain: "machine #{host}\nlogin #{login}\npassword #{provided}\n"
+    render plain: "machine #{host}\nlogin #{login}\npassword #{token_to_write}\n"
   end
 
   private
+
+  def enforce_legacy_access_token!
+    return if ENV["ACCESS_TOKEN"].to_s.blank?
+    return if current_user || legacy_access_token_valid?
+
+    unauthorized_response
+  end
+
+  def authorize_snippet_access!(snippet)
+    return true unless snippet.private?
+    return true if snippet.viewable_by?(current_user) || legacy_access_token_valid?
+
+    totp_code = params[:totp].presence || request.headers["X-TOTP"].presence || bare_totp_query
+    return true if totp_code.present? && (snippet.user&.verify_one_time_totp!(totp_code) || ServerTotp.verify_one_time!(totp_code))
+
+    false
+  end
+
+  def bare_totp_query
+    qs = request.query_string.to_s.strip
+    qs if qs.match?(/\A\d{6}\z/)
+  end
+
+  def unauthorized_response
+    response.set_header("WWW-Authenticate", 'Bearer realm="snippetion"')
+    render plain: "unauthorized\n", status: :unauthorized
+  end
 
   def render_snippet(snippet)
     choice = params[:choice].presence || "0"
@@ -58,8 +94,6 @@ class RenderController < ActionController::Base
     render plain: "#{e.message}\n", status: :bad_request
   rescue Snippetion::ParseError => e
     render plain: "#{e.message}\n", status: :unprocessable_entity
-  rescue ActiveRecord::RecordNotFound
-    render plain: "not found\n", status: :not_found
   end
 
   def build_dialog_script(snippet)
@@ -70,13 +104,11 @@ class RenderController < ActionController::Base
     part_blocks = parts.each_with_index.map do |part, idx|
       delim = "__SNIPPETION_PART_#{idx}__"
       body = part.body.sub(/\n\z/, "")
-      if part.required
-        "read -r -d '' PART_#{idx} <<'#{delim}' || true\n#{body}\n#{delim}"
-      else
+      unless part.required
         opt_items << [opt_idx, part.label]
         opt_idx += 1
-        "read -r -d '' PART_#{idx} <<'#{delim}' || true\n#{body}\n#{delim}"
       end
+      "read -r -d '' PART_#{idx} <<'#{delim}' || true\n#{body}\n#{delim}"
     end.join("\n\n")
 
     dialog_args = opt_items.map do |idx, label|

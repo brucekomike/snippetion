@@ -1,11 +1,12 @@
 class SnippetsController < ApplicationController
-  include TokenAuthenticatable
-
+  before_action :enforce_legacy_access_token!
+  before_action :require_login!, only: %i[new create edit update destroy live_preview]
   before_action :set_snippet, only: %i[edit update destroy]
+  before_action :authorize_edit!, only: %i[edit update destroy]
 
   def index
     @query = params[:q].to_s.strip
-    @snippets = Snippet.order(:slug)
+    @snippets = Snippet.visible_to(current_user).order(:slug)
     if @query.present?
       pattern = "%#{ActiveRecord::Base.sanitize_sql_like(@query)}%"
       @snippets = @snippets.where("slug LIKE ? OR title LIKE ? OR group_name LIKE ? OR project_name LIKE ?", pattern, pattern, pattern, pattern)
@@ -20,11 +21,21 @@ class SnippetsController < ApplicationController
       Snippet.find_by!(group_name: params[:group].to_s.downcase, project_name: params[:project].to_s.downcase)
     end
 
+    if @snippet.private? && !@snippet.viewable_by?(current_user) && !legacy_access_token_valid?
+      if current_user
+        render plain: "forbidden\n", status: :forbidden
+      else
+        redirect_to login_path, alert: "Sign in to view this private snippet."
+      end
+      return
+    end
+
     @choice = params[:choice].presence || "0"
     @choice_bits = Snippetion::Choice.decode(@choice)
     @parts = @snippet.parsed_parts
     @rendered = @snippet.render(@choice)
     @token_query = current_token_query
+    @one_time_totp = (@snippet.private? && (current_user || legacy_access_token_valid?)) ? ServerTotp.current_code : nil
     assign_viewer_navigation(@snippet)
   rescue Snippetion::InvalidChoice => e
     render plain: "#{e.message}\n", status: :bad_request
@@ -72,6 +83,7 @@ class SnippetsController < ApplicationController
 
   def create
     @snippet = Snippet.new(snippet_params)
+    @snippet.user = current_user if current_user
     @token_query = current_token_query
     if @snippet.save
       redirect_to helpers.snippet_viewer_path(@snippet, token: params[:token].presence), notice: "Snippet created."
@@ -107,6 +119,21 @@ class SnippetsController < ApplicationController
 
   private
 
+  def enforce_legacy_access_token!
+    return if ENV["ACCESS_TOKEN"].to_s.blank?
+    return if current_user || legacy_access_token_valid?
+
+    response.set_header("WWW-Authenticate", 'Bearer realm="snippetion"')
+    render plain: "unauthorized\n", status: :unauthorized
+  end
+
+  def authorize_edit!
+    return if legacy_access_token_valid?
+    return if @snippet.editable_by?(current_user)
+
+    render plain: "forbidden\n", status: :forbidden
+  end
+
   def set_snippet
     @snippet = if params[:slug].present?
       Snippet.find_by!(slug: params[:slug].to_s.downcase)
@@ -120,11 +147,12 @@ class SnippetsController < ApplicationController
   end
 
   def snippet_params
-    params.require(:snippet).permit(:slug, :title, :group_name, :project_name, :source)
+    params.require(:snippet).permit(:slug, :title, :group_name, :project_name, :visibility, :source)
   end
 
   def assign_viewer_navigation(snippet)
-    scope = snippet.group_name.present? ? Snippet.where(group_name: snippet.group_name) : Snippet.where(group_name: [nil, ""])
+    visible = Snippet.visible_to(current_user)
+    scope = snippet.group_name.present? ? visible.where(group_name: snippet.group_name) : visible.where(group_name: [nil, ""])
     siblings = scope.order(:slug).to_a
     if siblings.length > 1
       idx = siblings.index { |s| s.id == snippet.id } || 0
@@ -132,7 +160,7 @@ class SnippetsController < ApplicationController
       @next_snippet = siblings[(idx + 1) % siblings.length]
     end
 
-    groups = Snippet.order(:group_name, :slug).to_a
+    groups = visible.order(:group_name, :slug).to_a
     grouped = groups.group_by { |s| s.group_name.to_s }
     group_keys = grouped.keys
     if group_keys.length > 1

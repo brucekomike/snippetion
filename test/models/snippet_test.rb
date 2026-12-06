@@ -12,6 +12,11 @@ class SnippetTest < ActiveSupport::TestCase
     assert_not bad.valid?
   end
 
+  test "normalizes CRLF line endings on save" do
+    s = Snippet.create!(slug: "crlf", source: "```a must\r\nexport B=aaa\r\n```\r\n")
+    assert_equal "```a must\nexport B=aaa\n```\n", s.source
+  end
+
   test "validates source syntax on save" do
     s = Snippet.new(slug: "broken", source: "```a must\nunterminated")
     assert_not s.valid?

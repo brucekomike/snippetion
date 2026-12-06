@@ -3,6 +3,21 @@ Rails.application.routes.draw do
   get ".netrc" => "render#netrc"
   get "tui" => "render#tui", as: :tui_script
 
+  get "login" => "sessions#new", as: :login
+  post "login" => "sessions#create"
+  delete "logout" => "sessions#destroy", as: :logout
+  get "auth/casdoor" => "sessions#casdoor", as: :casdoor_login
+  get "auth/casdoor/callback" => "sessions#casdoor_callback", as: :casdoor_callback
+
+  get "signup" => "registrations#new", as: :signup
+  post "signup" => "registrations#create"
+
+  get "settings" => "settings#show", as: :settings
+  post "settings/rotate_token" => "settings#rotate_token", as: :rotate_token_settings
+  post "settings/setup_totp" => "settings#setup_totp", as: :setup_totp_settings
+  post "settings/enable_totp" => "settings#enable_totp", as: :enable_totp_settings
+  delete "settings/disable_totp" => "settings#disable_totp", as: :disable_totp_settings
+
   root "snippets#index"
 
   post "preview" => "snippets#live_preview", as: :live_preview

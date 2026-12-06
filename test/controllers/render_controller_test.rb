@@ -111,6 +111,48 @@ class RenderControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "protects private snippets with login, api_token, or one-time TOTP" do
+    owner = User.create!(username: "owner", password: "password123", password_confirmation: "password123")
+    owner.setup_totp!
+    owner.enable_totp!(ROTP::TOTP.new(owner.totp_secret).now)
+
+    Snippet.create!(slug: "priv", user: owner, visibility: "private", source: "```a must\necho secret\n```")
+
+    get "/s/priv/0"
+    assert_response :unauthorized
+
+    get "/s/priv/0", headers: { "Authorization" => "Bearer #{owner.api_token}" }
+    assert_response :success
+    assert_equal "echo secret\n", response.body
+
+    travel_to 35.seconds.from_now do
+      totp_code = ROTP::TOTP.new(owner.totp_secret).now
+      get "/s/priv/0?#{totp_code}"
+      assert_response :success
+      assert_equal "echo secret\n", response.body
+
+      # Same TOTP code cannot be replayed
+      get "/s/priv/0?#{totp_code}"
+      assert_response :unauthorized
+    end
+  end
+
+  test "accepts built-in ServerTotp without per-user TOTP setup" do
+    ServerTotp.reset_for_test!
+    owner = User.create!(username: "nototp", password: "password123", password_confirmation: "password123")
+    Snippet.create!(slug: "spriv", user: owner, visibility: "private", source: "```a must\necho server\n```")
+
+    travel_to 35.seconds.from_now do
+      code = ServerTotp.current_code
+      get "/s/spriv/0?#{code}"
+      assert_response :success
+      assert_equal "echo server\n", response.body
+
+      get "/s/spriv/0?#{code}"
+      assert_response :unauthorized
+    end
+  end
+
   private
 
   def with_env(vars)

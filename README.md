@@ -40,14 +40,12 @@ curl -fsSL -X POST "http://localhost:3000/api/snippets?group=bash&name=test" \
   -F "file=@projects/bash/test.snippet"
 ```
 
-## Access Token
+## Auth (Multi-user, Casdoor OIDC & TOTP)
 
-Set `ACCESS_TOKEN` to require authentication (`Authorization: Bearer <token>` or `?token=<token>`):
-
-```bash
-ACCESS_TOKEN=preview-token bin/rails server
-curl --oauth2-bearer preview-token http://localhost:3000/s/bash-test/2
-```
+- **Browser:** Sign in at `/login` using username/password (`/signup` to register) or **Casdoor OIDC** (set `CASDOOR_ENDPOINT`, `CASDOOR_CLIENT_ID`, `CASDOOR_CLIENT_SECRET`). Sessions are stored in encrypted `HttpOnly` cookies.
+- **Private snippets:** Set visibility to `private` in the editor to require login to view/edit/run, or pass a one-time 6-digit TOTP code as a bare suffix (`?123456`), `?totp=123456`, or `X-TOTP: 123456` on `/s/:slug/:choice`.
+- **User API token:** Copy or rotate your per-user `api_token` in `/settings` and pass `Authorization: Bearer <api_token>` to `POST /api/snippets` or private `/s/` routes.
+- **Legacy single-token mode:** Setting `ACCESS_TOKEN` in the environment remains supported as an optional global gate.
 
 ## Test
 
